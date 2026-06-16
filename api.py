@@ -17,6 +17,8 @@ BASE_URL = os.getenv(
     "https://elyos-interview-907656039105.europe-west2.run.app",
 )
 API_KEY = os.getenv("ELYOS_API_KEY")
+HEADERS: dict[str, str] | None = {"X-API-Key": API_KEY} if API_KEY else None
+
 
 async def _get_json(
     path: str,
@@ -31,7 +33,7 @@ async def _get_json(
                 response = await client.get(
                     f"{BASE_URL}{path}",
                     params=params,
-                    headers={"X-API-Key": API_KEY},
+                    headers=HEADERS,
                 )
                 data = response.json()
 

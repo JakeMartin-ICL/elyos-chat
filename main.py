@@ -1,10 +1,12 @@
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
+from typing_extensions import TypedDict
 
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
+from openai.types.chat import ChatCompletionMessageParam, ChatCompletionToolParam
 
 from api import get_weather, research_topic
 
@@ -13,7 +15,7 @@ load_dotenv()
 
 MODEL = "gpt-4o-mini"
 
-TOOLS = [
+TOOLS: list[ChatCompletionToolParam] = [
     {
         "type": "function",
         "function": {
@@ -57,13 +59,25 @@ TOOLS = [
 
 client = AsyncOpenAI()
 
-TOOL_DISPATCH = {
+ToolFunction = Callable[..., Awaitable[dict[str, Any]]]
+
+
+class ToolCallEvent(TypedDict):
+    type: str
+    id: str
+    name: str
+    arguments: dict[str, Any]
+
+
+TOOL_DISPATCH: dict[str, ToolFunction] = {
     "get_weather": get_weather,
     "research_topic": research_topic,
 }
 
 
-async def call_llm(messages: list[dict[str, Any]]) -> AsyncIterator[str | dict[str, Any]]:
+async def call_llm(
+    messages: list[ChatCompletionMessageParam],
+) -> AsyncIterator[str | ToolCallEvent]:
     stream = await client.chat.completions.create(
         model=MODEL,
         messages=messages,
@@ -103,12 +117,14 @@ async def call_llm(messages: list[dict[str, Any]]) -> AsyncIterator[str | dict[s
         }
 
 
-async def run_turn(messages: list[dict[str, Any]], user_input: str) -> None:
-    pending: list[dict[str, Any]] = [{"role": "user", "content": user_input}]
+async def run_turn(messages: list[ChatCompletionMessageParam], user_input: str) -> None:
+    pending: list[ChatCompletionMessageParam] = [
+        {"role": "user", "content": user_input}
+    ]
 
     while True:
-        text_parts = []
-        tool_calls = []
+        text_parts: list[str] = []
+        tool_calls: list[ToolCallEvent] = []
 
         async for event in call_llm(messages + pending):
             if isinstance(event, str):
@@ -163,7 +179,7 @@ async def read_user_input(prompt: str) -> str:
 
 
 async def main() -> None:
-    messages: list[dict[str, Any]] = []
+    messages: list[ChatCompletionMessageParam] = []
 
     while True:
         user_input = await read_user_input("> ")
