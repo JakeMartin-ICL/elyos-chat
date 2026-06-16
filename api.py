@@ -1,5 +1,6 @@
 import asyncio
 import os
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -10,16 +11,22 @@ load_dotenv()
 
 TIMEOUT = 20.0
 MAX_ATTEMPTS = 3
+MAX_TOTAL_WAIT = 30.0
 BASE_URL = os.getenv(
     "BASE",
     "https://elyos-interview-907656039105.europe-west2.run.app",
 )
 API_KEY = os.getenv("ELYOS_API_KEY")
 
-
-async def _get_json(path: str, params: dict[str, str]) -> dict[str, Any]:
+async def _get_json(
+    path: str,
+    params: dict[str, str],
+    on_status: Callable[[str], None] = print,
+) -> dict[str, Any]:
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+            total_wait = 0.0
+
             for attempt in range(MAX_ATTEMPTS):
                 response = await client.get(
                     f"{BASE_URL}{path}",
@@ -34,7 +41,17 @@ async def _get_json(path: str, params: dict[str, str]) -> dict[str, Any]:
                 if attempt == MAX_ATTEMPTS - 1:
                     return {"error": "rate limited after 3 attempts"}
 
-                await asyncio.sleep(data.get("retry_after_seconds", 0))
+                retry_after = float(data.get("retry_after_seconds", 0))
+                if total_wait + retry_after > MAX_TOTAL_WAIT:
+                    return {"error": "rate limited, gave up"}
+
+                try:
+                    on_status(f"rate limited, waiting {retry_after}s")
+                except Exception:
+                    pass
+
+                await asyncio.sleep(retry_after)
+                total_wait += retry_after
 
             return {"error": "rate limited after 3 attempts"}
     except httpx.TimeoutException:
@@ -45,12 +62,18 @@ async def _get_json(path: str, params: dict[str, str]) -> dict[str, Any]:
         return {"error": "Response was not valid JSON"}
 
 
-async def get_weather(location: str) -> dict[str, Any]:
-    return await _get_json("/weather", {"location": location})
+async def get_weather(
+    location: str,
+    on_status: Callable[[str], None] = print,
+) -> dict[str, Any]:
+    return await _get_json("/weather", {"location": location}, on_status)
 
 
-async def research_topic(topic: str) -> dict[str, Any]:
-    return await _get_json("/research", {"topic": topic})
+async def research_topic(
+    topic: str,
+    on_status: Callable[[str], None] = print,
+) -> dict[str, Any]:
+    return await _get_json("/research", {"topic": topic}, on_status)
 
 
 async def main() -> None:
