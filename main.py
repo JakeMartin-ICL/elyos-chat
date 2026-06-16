@@ -215,6 +215,8 @@ async def main() -> None:
             await current_task
         except asyncio.CancelledError:
             print("\n[cancelled]")
+        except Exception as exc:
+            print(f"\n[error: {exc}]")
         finally:
             current_task = None
 
