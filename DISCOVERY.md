@@ -1,3 +1,33 @@
+# API discovery and handling
+
+The `/weather` and `/research` endpoints behave in ways the one-paragraph docs don't mention. This file records what was found and how the client handles it. The summary comes first; the raw probe log that produced it is at the bottom.
+
+## Quirks that matter, and how they're handled
+
+**Rate limiting is an HTTP 200 with a body marker, on both endpoints.**
+Throttling returns `{"status": "throttled", "retry_after_seconds": N, ...}` with a 200 status, so it cannot be detected from the status code, and it applies to `/weather` as well as `/research` (the limit appears shared). `retry_after_seconds` varies widely (seen at 3 and at 28). Handled in one shared place in `_get_json`: detect throttling from the body, retry up to `MAX_ATTEMPTS`, waiting the `retry_after_seconds` from each response with `asyncio.sleep` (so the wait stays cancellable), and cap the cumulative wait at `MAX_TOTAL_WAIT`, bailing out early with an error rather than waiting past the cap. The wait is surfaced to the user through the `on_status` callback, which updates the spinner text.
+
+**Latency exceeds the documented range, plus cold starts.**
+Research is documented at 3 to 8 seconds but was seen at 15s, and the first weather call after idle takes several seconds (Cloud Run cold start) before settling to ~200ms. Handled with a per-request timeout that leaves headroom over the 15s tail; a timeout returns an error value instead of hanging.
+
+**Response schemas vary, and research sometimes returns stale cached data.**
+Weather returns flat fields for a clean single match but a `conditions` array with a `note` for ambiguous inputs. Research randomly returns either a fresh summary or a `{"cached": true, ...}` variant with an older timestamp (and even a different timestamp format). Handled by not parsing the payloads at all: the raw JSON is passed straight to the model, which copes with the shape variance. The research tool description tells the model to flag staleness when the result is marked cached.
+
+**Geocoding is loose and silently wrong on qualified names.**
+"London, England" resolves to "England", "Mount Everest" returns 27C and sunny, and only coordinates resolve precisely. This is not fixable from our side. The weather tool description steers the model to pass a plain city name with no country, region, or commas, and because the resolved `location` is passed through in the response, the model can see and caveat an obvious mismatch. Disambiguating something like "London, Ontario" is accepted as a limitation of the test API. If we did want to expand the scope to work around this, then since the API accepts coordinates, we could have a search tool in front of the API that first converts to coordinates.
+
+**Empty research results.**
+Research occasionally returns an empty result. Handled by guarding against a non-dict or empty body and returning a clear error value the model can narrate, rather than letting it surface as an internal error.
+
+**Errors come back in inconsistent shapes, and are returned as values.**
+A bad location is a 404 with `{"error": "Location ... not found"}`, while throttling uses `{"status": "throttled"}`, so there is no single error shape. Any genuine failure (timeout, connection error, non-JSON body, throttle past the cap) returns `{"error": ...}`, and useful JSON error bodies like the 404 are passed through unchanged so the model can explain them. Status codes are never trusted on their own, given the 200 throttle.
+
+## Observed but not handled
+
+These were seen during probing but are never produced by our own code, so they need no handling: missing query param (422), wrong or missing API key (401), wrong HTTP method (405), and unknown route (404). The client always sends valid auth, the correct route and method, and the required params.
+
+## Raw investigation log
+
 1. Weather took >6s on first run, then settled to expected 200-300ms, almost certainly just a cold start but need to be ready for that
 2. Called research a few times, occasionally took 15s, so timeouts should allow for this
 3. Called weather a bunch (20 times, rapidly), doesn't appear to be rate limited
