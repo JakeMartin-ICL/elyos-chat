@@ -103,12 +103,14 @@ async def call_llm(messages: list[dict[str, Any]]) -> AsyncIterator[str | dict[s
         }
 
 
-async def run_turn(messages: list[dict[str, Any]]) -> None:
+async def run_turn(messages: list[dict[str, Any]], user_input: str) -> None:
+    pending: list[dict[str, Any]] = [{"role": "user", "content": user_input}]
+
     while True:
         text_parts = []
         tool_calls = []
 
-        async for event in call_llm(messages):
+        async for event in call_llm(messages + pending):
             if isinstance(event, str):
                 print(event, end="", flush=True)
                 text_parts.append(event)
@@ -119,7 +121,7 @@ async def run_turn(messages: list[dict[str, Any]]) -> None:
             print()
             break
 
-        messages.append(
+        pending.append(
             {
                 "role": "assistant",
                 "content": "".join(text_parts) or None,
@@ -144,13 +146,15 @@ async def run_turn(messages: list[dict[str, Any]]) -> None:
             else:
                 result = await tool(**tool_call["arguments"])
 
-            messages.append(
+            pending.append(
                 {
                     "role": "tool",
                     "tool_call_id": tool_call["id"],
                     "content": json.dumps(result),
                 }
             )
+
+    messages.extend(pending)
 
 
 async def read_user_input(prompt: str) -> str:
@@ -166,8 +170,7 @@ async def main() -> None:
         if user_input.strip().lower() in {"quit", "exit", "q"}:
             break
 
-        messages.append({"role": "user", "content": user_input})
-        await run_turn(messages)
+        await run_turn(messages, user_input)
 
 
 if __name__ == "__main__":
