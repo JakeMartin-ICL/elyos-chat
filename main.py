@@ -42,7 +42,7 @@ TOOLS: list[ChatCompletionToolParam] = [
         "type": "function",
         "function": {
             "name": "research_topic",
-            "description": "Research a topic. This tool takes several seconds to return.",
+            "description": "Research a topic. If the result implies it's cached, make sure to convey this in responses.",
             "parameters": {
                 "type": "object",
                 "properties": {
