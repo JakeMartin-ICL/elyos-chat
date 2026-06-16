@@ -8,6 +8,7 @@ from typing_extensions import TypedDict
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
 from openai.types.chat import ChatCompletionMessageParam, ChatCompletionToolParam
+from yaspin import yaspin
 
 from api import get_weather, research_topic
 
@@ -74,6 +75,14 @@ TOOL_DISPATCH: dict[str, ToolFunction] = {
     "get_weather": get_weather,
     "research_topic": research_topic,
 }
+
+
+def tool_spinner_text(tool_name: str, arguments: dict[str, Any]) -> str:
+    if tool_name == "get_weather":
+        return f"Checking weather in {arguments.get('location', 'city')}..."
+    if tool_name == "research_topic":
+        return f"Researching {arguments.get('topic', 'topic')}..."
+    return f"Running {tool_name}..."
 
 
 async def call_llm(
@@ -161,7 +170,13 @@ async def run_turn(messages: list[ChatCompletionMessageParam], user_input: str) 
             if tool is None:
                 result = {"error": f"Unknown tool: {tool_call['name']}"}
             else:
-                result = await tool(**tool_call["arguments"])
+                with yaspin(
+                    text=tool_spinner_text(tool_call["name"], tool_call["arguments"])
+                ) as spinner:
+                    result = await tool(
+                        **tool_call["arguments"],
+                        on_status=lambda status: setattr(spinner, "text", status),
+                    )
 
             pending.append(
                 {
