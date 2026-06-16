@@ -103,14 +103,7 @@ async def call_llm(messages: list[dict[str, Any]]) -> AsyncIterator[str | dict[s
         }
 
 
-async def main() -> None:
-    messages = [
-        {
-            "role": "user",
-            "content": "What's the weather in London?",
-        }
-    ]
-
+async def run_turn(messages: list[dict[str, Any]]) -> None:
     while True:
         text_parts = []
         tool_calls = []
@@ -158,6 +151,23 @@ async def main() -> None:
                     "content": json.dumps(result),
                 }
             )
+
+
+async def read_user_input(prompt: str) -> str:
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(None, input, prompt)
+
+
+async def main() -> None:
+    messages: list[dict[str, Any]] = []
+
+    while True:
+        user_input = await read_user_input("> ")
+        if user_input.strip().lower() in {"quit", "exit", "q"}:
+            break
+
+        messages.append({"role": "user", "content": user_input})
+        await run_turn(messages)
 
 
 if __name__ == "__main__":
