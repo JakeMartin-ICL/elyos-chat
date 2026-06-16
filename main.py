@@ -6,6 +6,8 @@ from typing import Any
 from dotenv import load_dotenv
 from openai import AsyncOpenAI
 
+from api import get_weather, research_topic
+
 
 load_dotenv()
 
@@ -54,6 +56,11 @@ TOOLS = [
 ]
 
 client = AsyncOpenAI()
+
+TOOL_DISPATCH = {
+    "get_weather": get_weather,
+    "research_topic": research_topic,
+}
 
 
 async def call_llm(messages: list[dict[str, Any]]) -> AsyncIterator[str | dict[str, Any]]:
@@ -104,12 +111,53 @@ async def main() -> None:
         }
     ]
 
-    async for chunk in call_llm(messages):
-        if isinstance(chunk, str):
-            print(chunk, end="", flush=True)
-        else:
-            print(chunk, flush=True)
-    print()
+    while True:
+        text_parts = []
+        tool_calls = []
+
+        async for event in call_llm(messages):
+            if isinstance(event, str):
+                print(event, end="", flush=True)
+                text_parts.append(event)
+            else:
+                tool_calls.append(event)
+
+        if not tool_calls:
+            print()
+            break
+
+        messages.append(
+            {
+                "role": "assistant",
+                "content": "".join(text_parts) or None,
+                "tool_calls": [
+                    {
+                        "id": tool_call["id"],
+                        "type": "function",
+                        "function": {
+                            "name": tool_call["name"],
+                            "arguments": json.dumps(tool_call["arguments"]),
+                        },
+                    }
+                    for tool_call in tool_calls
+                ],
+            }
+        )
+
+        for tool_call in tool_calls:
+            tool = TOOL_DISPATCH.get(tool_call["name"])
+            if tool is None:
+                result = {"error": f"Unknown tool: {tool_call['name']}"}
+            else:
+                result = await tool(**tool_call["arguments"])
+
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": tool_call["id"],
+                    "content": json.dumps(result),
+                }
+            )
 
 
 if __name__ == "__main__":
