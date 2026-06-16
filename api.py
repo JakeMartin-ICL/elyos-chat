@@ -37,6 +37,17 @@ async def _get_json(
                 )
                 data = response.json()
 
+                if not isinstance(data, dict) or not data:
+                    if attempt == MAX_ATTEMPTS - 1:
+                        return {"error": "no result returned"}
+
+                    try:
+                        on_status("no result returned, retrying")
+                    except Exception:
+                        pass
+
+                    continue
+
                 if data.get("status") != "throttled":
                     return data
 
