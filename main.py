@@ -1,5 +1,6 @@
 import asyncio
 import json
+import signal
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 from typing_extensions import TypedDict
@@ -180,13 +181,27 @@ async def read_user_input(prompt: str) -> str:
 
 async def main() -> None:
     messages: list[ChatCompletionMessageParam] = []
+    current_task: asyncio.Task[None] | None = None
+    loop = asyncio.get_running_loop()
+
+    def cancel_current_turn() -> None:
+        if current_task is not None and not current_task.done():
+            current_task.cancel()
+
+    loop.add_signal_handler(signal.SIGINT, cancel_current_turn)
 
     while True:
         user_input = await read_user_input("> ")
         if user_input.strip().lower() in {"quit", "exit", "q"}:
             break
 
-        await run_turn(messages, user_input)
+        current_task = asyncio.create_task(run_turn(messages, user_input))
+        try:
+            await current_task
+        except asyncio.CancelledError:
+            print("\n[cancelled]")
+        finally:
+            current_task = None
 
 
 if __name__ == "__main__":
