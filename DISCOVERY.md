@@ -27,3 +27,4 @@
     [51.5,-0.12] {"status":"throttled","message":"Rate limit exceeded. Please wait.","retry_after_seconds":28,"data":null}
     [51.5,-0.12] {"location":"Strand","temperature_c":16.4,"condition":"Partly cloudy","humidity":77}
 20. From the above -> appears weather is actually throttled too. Also, "London, England" resolves as England. This could make resolving, say, "London, Ontario" impossible without giving coordinates. For now, I'm going to just accept that this is a limitation of the test API. Writing a way to convert cities to coordinates seems beyond the scope of this test.
+21. I've noticed research occasionally returns an empty result.
